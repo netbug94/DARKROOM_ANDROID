@@ -44,7 +44,7 @@ internal object Reports {
 
     fun remember(project: Project, page: File) = PropertiesComponent.getInstance(project).setValue(KEY, page.path)
 
-    fun open(page: File) = com.intellij.ide.BrowserUtil.browse(page)
+    fun open(page: File) = com.intellij.ide.BrowserUtil.browse(page.toPath())
 
     fun lastPage(project: Project): File? =
         PropertiesComponent.getInstance(project).getValue(KEY)?.let(::File)?.takeIf { it.isFile }

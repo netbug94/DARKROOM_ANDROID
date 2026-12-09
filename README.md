@@ -15,7 +15,7 @@ screens. The plugin needs Android Studio Panda (2025.3) or newer.
 
 ## Use in Android Studio
 
-1. Build the plugin: `./gradlew :studio:buildPlugin` → `studio/build/distributions/DARKROOM_ANDROID-0.1.0.zip`.
+1. Build the plugin: `./gradlew :studio:buildPlugin` → `studio/build/distributions/DARKROOM_ANDROID-<version>.zip`.
 2. Android Studio ▸ Settings ▸ Plugins ▸ ⚙ ▸ Install Plugin from Disk… ▸ that zip.
 3. Open the **Darkroom** panel on the right side (next to Gradle and Device Manager), or Tools ▸ Darkroom: Compare
    Screens…:
