@@ -13,24 +13,34 @@ clone in `~/.darkroom` that shares the project's git data (the project's reposit
 Works with Android Gradle Plugin 8.4+ and 9 (Gradle 8.6+, Kotlin 2.0+), and Compose 1.6+ (BOM 2024.01+) for Compose
 screens. The plugin needs Android Studio Panda (2025.3) or newer.
 
+## Install
+
+**From the Marketplace (easiest):** in Android Studio, open Settings ▸ Plugins ▸ Marketplace, search for
+**Darkroom** and press Install.
+
+**From source:** to try the latest code or your own changes, build the plugin zip and install it by hand:
+
+1. `./gradlew :studio:buildPlugin` → `studio/build/distributions/DARKROOM_ANDROID-<version>.zip` (needs Java 21;
+   `gradlew` fetches Gradle by itself).
+2. Android Studio ▸ Settings ▸ Plugins ▸ ⚙ ▸ Install Plugin from Disk… ▸ that zip.
+
 ## Use in Android Studio
 
-1. Build the plugin: `./gradlew :studio:buildPlugin` → `studio/build/distributions/DARKROOM_ANDROID-0.1.0.zip`.
-2. Android Studio ▸ Settings ▸ Plugins ▸ ⚙ ▸ Install Plugin from Disk… ▸ that zip.
-3. Open the **Darkroom** panel on the right side (next to Gradle and Device Manager), or Tools ▸ Darkroom: Compare
-   Screens…:
-   1. **Golden**: the reference to compare against, usually your main branch. Pick it from the list, grouped into
-      local branches, remote branches (e.g. `origin/main`, as of your last fetch: Darkroom never fetches) and tags, or
-      type any branch, tag or commit. "✓ Golden screenshots saved" means Darkroom already has that commit's
-      screenshots, so the compare only screenshots your branch.
-   2. **Compared**: your checked-out branch with its uncommitted changes (shown, nothing to pick).
-   3. **Build variant**: read from your Gradle build (↻ reads it again and says what it found); keep the default
-      unless you need a specific flavor.
+Open the **Darkroom** panel on the right side (next to Gradle and Device Manager), or Tools ▸ Darkroom: Compare
+Screens…, and set:
 
-   Press **Compare screens**. It runs in the background (progress in the panel and the status bar, cancellable); the
-   page opens in your browser when done, and the panel keeps the result and an Open report link.
+1. **Golden**: the reference to compare against, usually your main branch. Pick it from the list, grouped into
+   local branches, remote branches (e.g. `origin/main`, as of your last fetch: Darkroom never fetches) and tags, or
+   type any branch, tag or commit. "✓ Golden screenshots saved" means Darkroom already has that commit's
+   screenshots, so the compare only screenshots your branch.
+2. **Compared**: your checked-out branch with its uncommitted changes (shown, nothing to pick).
+3. **Build variant**: read from your Gradle build (↻ reads it again and says what it found); keep the default
+   unless you need a specific flavor.
 
-   The panel's title bar has a pop-out button that floats it in its own window; Studio's Dock button puts it back.
+Press **Compare screens**. It runs in the background (progress in the panel and the status bar, cancellable); the
+page opens in your browser when done, and the panel keeps the result and an Open report link.
+
+The panel's title bar has a pop-out button that floats it in its own window; Studio's Dock button puts it back.
 
 Nothing to set up: Gradle runs with the project's Gradle JDK from Studio's settings.
 

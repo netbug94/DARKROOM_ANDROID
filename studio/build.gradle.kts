@@ -50,7 +50,11 @@ intellijPlatform {
         name = "Darkroom"
         version = project.version.toString()
         changeNotes = """
-            <p>First release.</p>
+            <p><b>0.1.1</b></p>
+            <ul>
+              <li>Opens the report the way newer Android Studio versions expect (ready for Android Studio 2026.3).</li>
+            </ul>
+            <p><b>0.1.0</b>: first release.</p>
             <ul>
               <li>Darkroom side panel: pick the golden from local branches, remote branches and tags; your branch and
                   build variant; compare, cancel and open the report.</li>

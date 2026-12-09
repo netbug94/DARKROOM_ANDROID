@@ -5,7 +5,7 @@ plugins {
 
 subprojects {
     group = "com.netbug94.darkroom.android"
-    version = "0.1.0"
+    version = "0.1.1"
 
     // The engine also runs inside Android Studio, on the Kotlin runtime Studio ships: use no newer Kotlin APIs.
     plugins.withId("org.jetbrains.kotlin.jvm") {
