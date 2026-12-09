@@ -23,7 +23,7 @@ adds test-only dependencies (Robolectric, AndroidX Test and, when your app uses 
 Hilt testing and Navigation), resolved from your project's own repositories; they never change the version of a
 library your app uses; Robolectric also fetches its Android
 framework jar from Maven Central the first time. Darkroom sends nothing anywhere. Everything it writes stays in
-<code>~/.darkroom</code>; the Darkroom panel shows its size and clears it.</p>
+<code>~/.darkroom</code>; the Darkroom panel shows its size and clears it, and uninstalling Darkroom deletes it.</p>
     ]]></description>
 
     <depends>com.intellij.modules.androidstudio</depends>
@@ -43,7 +43,14 @@ framework jar from Maven Central the first time. Darkroom sends nothing anywhere
         </action>
     </actions>
 
+    <applicationListeners>
+        <!-- Uninstalling Darkroom deletes ~/.darkroom (disabling or updating keeps it); see UninstallCleanup.kt. -->
+        <listener class="com.netbug94.darkroom.android.studio.UninstallCleanup"
+                  topic="com.intellij.ide.plugins.DynamicPluginListener"/>
+    </applicationListeners>
+
     <extensions defaultExtensionNs="com.intellij">
+        <postStartupActivity implementation="com.netbug94.darkroom.android.studio.UninstallWatchStarter"/>
         <toolWindow id="Darkroom" anchor="right" icon="/icons/darkroom.svg"
                     factoryClass="com.netbug94.darkroom.android.studio.DarkroomToolWindowFactory"/>
         <notificationGroup id="Darkroom" displayType="BALLOON" toolWindowId="Darkroom"/>

@@ -33,6 +33,11 @@ A title-bar pop-out button floats the panel; it's shown only while docked, since
 Dock button. A **Storage**
 section shows this project's and all of `~/.darkroom`'s size (`DarkroomHome.sizeOf`), reveals the folder and clears
 it (this project / all, confirmed in a dialog, disabled while a compare runs); `darkroom clean` in the CLI.
+Uninstalling deletes `~/.darkroom` (`UninstallCleanup.kt`; disabling or updating keeps it). Studio uninstalls either
+right away, unloading the plugin (`DynamicPluginListener`, which can't tell an uninstall from a disable, so a shell
+started outside Studio waits up to two minutes for the plugin's folder to go, which only an uninstall does), or at the
+next restart (`PluginStateManager`'s uninstall callback, while the plugin still runs: deleted at once). Not on Windows
+yet. Studio 2026.2 can't unload Darkroom without a restart, so the second path is the one users get there.
 Gradle runs with the project's Gradle JDK (`GradleInstallationManager.getGradleJvmPath`), falling back to Studio's JBR.
 `./gradlew :studio:runIde -PopenProject=<dir>` starts a sandboxed Studio with the plugin. The `darkroom` CLI
 (`./gradlew :cli:installDist`) runs the same `engine`.

@@ -56,7 +56,7 @@ intellijPlatform {
                   build variant; compare, cancel and open the report.</li>
               <li>Report with before, changes and now for every changed screen, a flicker toggle, and new, removed and
                   crashing screens listed on their own.</li>
-              <li>Saved golden screenshots reused per commit; the Storage section shows and clears what Darkroom keeps.</li>
+              <li>Saved golden screenshots reused per commit; the Storage section shows and clears what Darkroom keeps, and uninstalling deletes it.</li>
               <li>Works with Android Gradle Plugin 8.4+ and 9.</li>
             </ul>
         """.trimIndent()

@@ -49,7 +49,8 @@ cli/build/install/darkroom/bin/darkroom compare develop ~/AndroidStudioProjects/
 - Everything Darkroom makes lives in `~/.darkroom` (screenshots, reports, a copy of the golden with its build
   outputs). The panel's **Storage** section shows how much it takes, reveals the folder, and clears it per project
   or entirely; `darkroom clean [project-dir] [--all]` does the same from a terminal. The 5 most recently used golden
-  commits are kept per project.
+  commits are kept per project. Uninstalling Darkroom deletes `~/.darkroom` (on macOS and Linux); disabling or
+  updating it keeps it.
 - Exit code: 0 all screens match, 1 screens differ, 2 couldn't compare (build failed, unknown branch).
 
 ## Modules
