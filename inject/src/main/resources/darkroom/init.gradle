@@ -1,0 +1,261 @@
+// Darkroom init script. The darkroom CLI injects it at run time:
+//   ./gradlew --init-script <this file> -Pdarkroom.runtimeDir=<dir> -Pdarkroom.outputDir=<dir> \
+//       [-Pdarkroom.variant=<variant>] darkroomCapture
+// In every Android module with screens (Compose previews and/or XML layouts) it compiles Darkroom's runtime
+// (runtime/src in the Darkroom repo) into the unit tests and runs only Darkroom's tests, which write one PNG per
+// screen into <outputDir>/<module>. The CLI then compares them with the golden branch's. No file in the target project changes.
+//
+// Written in Groovy (not .kts) on purpose: the Android extension classes live in the target project's
+// classloader, so we can't reference them by type here; Groovy sets them by name.
+//
+// Supported: Android Gradle Plugin 8.4+ and 9 (Gradle 8.6+, Kotlin 2.0+), Compose 1.6+ (BOM 2024.01+).
+
+def ROBOLECTRIC = '4.18.1'
+def PREVIEW_SCANNER = '0.11.0'
+def DARKROOM_TESTS = ['com.netbug94.darkroom.android.runtime.DarkroomPreviewTest', 'com.netbug94.darkroom.android.runtime.DarkroomLayoutTest',
+                      'com.netbug94.darkroom.android.runtime.DarkroomFragmentTest']
+// Used only when Hilt's version can't be read from the module's own dependencies.
+def HILT_FALLBACK = '2.57'
+
+// Only the main build: included builds (e.g. build-logic with convention plugins) are left alone.
+if (gradle.parent != null) return
+
+def configureAndroidModule = { p ->
+    def runtimeDir = p.findProperty('darkroom.runtimeDir')?.toString()
+    def outputRoot = p.findProperty('darkroom.outputDir')?.toString() ?:
+        new File(System.getProperty('user.home'), ".darkroom/projects/${p.rootDir.name}/run").path
+    def module = p.path == ':' ? 'root' : p.path.substring(1).replace(':', '_')
+
+    // Decided lazily: the module's build file (which turns Compose on) hasn't run yet at this point.
+    def usesCompose = p.provider {
+        p.pluginManager.hasPlugin('org.jetbrains.kotlin.plugin.compose') || p.android.buildFeatures.compose == Boolean.TRUE
+    }
+    def hasLayouts = p.provider { !p.fileTree(dir: 'src', include: '*/res/layout*/*.xml').isEmpty() }
+    // Modules with neither (e.g. pure data/domain modules) get nothing and capture nothing.
+    def hasScreens = p.provider { usesCompose.get() || hasLayouts.get() }
+    // Hilt app modules: Fragments and layouts are opened with the app's real dependency graph (Hilt's test
+    // application). Only in the app module, the one place the whole graph is known (a feature module's part of it
+    // doesn't compile on its own), and not when the CLI turned it off (-Pdarkroom.hilt=false) after Hilt's test
+    // code failed to compile: then those screens are listed as "couldn't render" instead of the run failing.
+    def usesHilt = p.provider {
+        p.pluginManager.hasPlugin('com.google.dagger.hilt.android') &&
+            p.pluginManager.hasPlugin('com.android.application') &&
+            p.findProperty('darkroom.hilt')?.toString() != 'false'
+    }
+    def hiltVersion = p.provider {
+        p.configurations.getByName('implementation').allDependencies
+            .find { it.group == 'com.google.dagger' && it.name == 'hilt-android' }?.version ?: HILT_FALLBACK
+    }
+    // Navigation modules: Fragments are opened through a NavHostFragment, so findNavController()/navArgs() work.
+    def usesNavigation = p.provider {
+        p.configurations.getByName('implementation').allDependencies.any { it.group == 'androidx.navigation' }
+    }
+
+    p.android.testOptions.unitTests.includeAndroidResources = true
+
+    // Darkroom's runtime sources (runtime/src in the Darkroom repo), the parts this module needs.
+    def runtimeSourceDirs = {
+        def dirs = ["$runtimeDir/common"]
+        if (usesCompose.get()) dirs << "$runtimeDir/compose"
+        dirs << (usesHilt.get() ? "$runtimeDir/hilt" : "$runtimeDir/plain")
+        if (usesNavigation.get()) dirs << "$runtimeDir/navigation"
+        dirs
+    }
+    // Kotlin compiled by the Kotlin Gradle plugin (AGP 8, or AGP 9 with built-in Kotlin turned off) only reads the
+    // module's source sets, not sources added per variant: there the runtime goes into the unit-test source set.
+    def kotlinPlugin = p.provider { p.pluginManager.hasPlugin('org.jetbrains.kotlin.android') }
+
+    // Darkroom's runtime is Kotlin. Java-only modules (built-in Kotlin turned off with `enableKotlin false`) get it
+    // turned on for Darkroom's runs, so the runtime compiles; their Java code is untouched.
+    p.androidComponents.finalizeDsl { ext ->
+        if (hasScreens.get() && ext.hasProperty('enableKotlin') && !ext.enableKotlin) ext.enableKotlin = true
+        if (runtimeDir && hasScreens.get() && kotlinPlugin.get()) ext.sourceSets.getByName('test').java.srcDirs(runtimeSourceDirs())
+    }
+
+    p.configurations.named('testImplementation').configure { conf ->
+        conf.dependencies.addAllLater(p.provider {
+            if (!hasScreens.get()) return []
+            // Low versions on purpose: the app's own (newer) versions win.
+            def deps = [
+                'junit:junit:4.13.2',
+                "org.robolectric:robolectric:$ROBOLECTRIC",
+                'androidx.test:core:1.6.1',
+                // XML layouts are shown in an AppCompatActivity, like real apps.
+                'androidx.appcompat:appcompat:1.6.1',
+                // The runtime waits for Coil 3 image loads, so it compiles against Coil; unused if the app has none.
+                'io.coil-kt.coil3:coil:3.0.0',
+            ]
+            if (usesHilt.get()) deps << "com.google.dagger:hilt-android-testing:${hiltVersion.get()}"
+            if (usesNavigation.get()) deps << 'androidx.navigation:navigation-fragment:2.7.0'
+            if (usesCompose.get()) deps += [
+                "io.github.sergio-sastre.ComposablePreviewScanner:android:$PREVIEW_SCANNER",
+                // Compose aligns all its androidx.compose.ui libraries to one version: this one takes the app's.
+                // 1.6 is the oldest Compose Darkroom supports (the first with the effectContext the runtime uses).
+                'androidx.compose.ui:ui-test-junit4:1.6.0',
+            ]
+            // Only preferred versions: where the module has the library itself, its own version is used (the
+            // consistent resolution below pins it), and no version clash can fail the build.
+            deps.collect { String notation ->
+                def (group, name, version) = notation.split(':')
+                def dep = p.dependencies.create("$group:$name")
+                dep.version { it.prefer(version) }
+                dep
+            }
+        })
+    }
+
+    // The app runs exactly on its own library versions: Darkroom's test libraries never raise (or lower) a version the
+    // module itself resolves. Each variant's unit-test classpaths resolve consistently with what the variant runs on,
+    // e.g. debugUnitTestRuntimeClasspath and debugUnitTestCompileClasspath with debugRuntimeClasspath (Darkroom's code
+    // compiles against the versions it runs with). Libraries only Darkroom brings keep their versions.
+    ['RuntimeClasspath', 'CompileClasspath'].each { kind ->
+        p.configurations.matching { it.name.endsWith("UnitTest$kind") }.configureEach { conf ->
+            def main = p.configurations.findByName(conf.name.replace("UnitTest$kind", 'RuntimeClasspath'))
+            if (main) conf.shouldResolveConsistentlyWith(main)
+        }
+    }
+
+    // Hilt's code generator must also run on Darkroom's test sources (KSP or kapt, whichever the module uses).
+    p.configurations.matching { it.name == 'kspTest' || it.name == 'kaptTest' }.configureEach { conf ->
+        conf.dependencies.addAllLater(p.provider {
+            if (!hasScreens.get() || !usesHilt.get()) return []
+            // Only one of the two: KSP when the module has it.
+            if (conf.name == 'kaptTest' && p.pluginManager.hasPlugin('com.google.devtools.ksp')) return []
+            [p.dependencies.create("com.google.dagger:hilt-compiler:${hiltVersion.get()}")]
+        })
+    }
+
+    def cap = { String s -> s[0].toUpperCase() + s.substring(1) }
+
+    // Variant: -Pdarkroom.variant, else "debug", else the first "*Debug" (e.g. envTest1Debug), else any.
+    def variants = []
+    p.androidComponents.onVariants(p.androidComponents.selector().all()) { v ->
+        variants << v.name
+        if (!runtimeDir || !hasScreens.get()) return
+        if (!kotlinPlugin.get()) {
+            def testSources = v.unitTest?.sources?.kotlin ?: v.unitTest?.sources?.java
+            runtimeSourceDirs().each { testSources?.addStaticSourceDirectory(it) }
+        }
+        // What the preview test scans: the module's package tree, limited to classes this module compiled
+        // (an app's classpath also holds its library modules, often in the same package tree).
+        def build = p.layout.buildDirectory.get().asFile
+        def classDirs = [
+            "intermediates/built_in_kotlinc/${v.name}/compile${cap(v.name)}Kotlin/classes",
+            "tmp/kotlin-classes/${v.name}",
+            "intermediates/javac/${v.name}/compile${cap(v.name)}JavaWithJavac/classes",
+        ].collect { new File(build, it).path }.join(File.pathSeparator)
+        p.tasks.matching { it.name == "test${cap(v.name)}UnitTest".toString() }.configureEach {
+            def resDirs = v.sources.res ? v.sources.res.static.map { lists -> lists.flatten().collect { it.asFile.path } } : p.provider { [] }
+            it.jvmArgumentProviders.add(new DarkroomScanArgs(v.namespace, classDirs, resDirs))
+        }
+    }
+    def requested = p.findProperty('darkroom.variant')?.toString()
+    def chosenVariant = {
+        // A variant picked for the app (e.g. a flavor) may not exist in a library module: that one uses its default.
+        if (requested && variants.contains(requested)) return requested
+        if (variants.contains('debug')) return 'debug'
+        def debug = variants.findAll { it.endsWith('Debug') }.sort()
+        return debug ? debug.first() : variants.sort().first()
+    }
+
+    p.tasks.withType(Test).configureEach { Test task ->
+        // Darkroom only takes screenshots: skip the app's own unit tests (a big app can have thousands).
+        DARKROOM_TESTS.each { task.filter.includeTestsMatching(it) }
+        task.filter.failOnNoMatchingTests = false // modules without previews
+        if (task.hasProperty('failOnNoDiscoveredTests')) task.failOnNoDiscoveredTests = false
+        // A crashing preview is reported by the runtime; nothing here should stop the run.
+        task.ignoreFailures = true
+        // Always re-take screenshots (never "up to date", never from Gradle's build cache).
+        task.outputs.upToDateWhen { false }
+        task.outputs.cacheIf { false }
+        // Hundreds of screens: give the test JVM room (Gradle's default is 512 MB), and a fresh JVM per kind of
+        // screen (previews, layouts, Fragments) so memory one kind leaks can't take down the others.
+        task.maxHeapSize = '4g'
+        task.forkEvery = 1
+        task.systemProperty 'robolectric.pixelCopyRenderMode', 'hardware'
+        task.systemProperty 'java.awt.headless', 'true'
+        task.systemProperty 'darkroom.outputDir', new File(outputRoot, module).path
+    }
+
+    // Darkroom's libraries may be built with a newer Kotlin than the app; let the test code compile anyway.
+    p.tasks.matching { it.name.startsWith('compile') && it.name.endsWith('UnitTestKotlin') }.configureEach {
+        it.compilerOptions.freeCompilerArgs.add('-Xskip-metadata-version-check')
+    }
+    // Skip coverage reports some apps hook onto their test tasks (e.g. Kover). Only
+    // reports/verification: other Kover tasks (koverFindJar) feed the test task (Thunderbird).
+    p.tasks.matching { it.name.startsWith('kover') && (it.name.contains('Report') || it.name.contains('Verify') || it.name.contains('Log')) }
+        .configureEach { enabled = false }
+
+    // Lists the module's build variants for Darkroom's variant picker: one line, read by the engine.
+    def isApp = p.pluginManager.hasPlugin('com.android.application')
+    def path = p.path
+    p.tasks.register('darkroomVariants') {
+        group = 'darkroom'
+        description = 'Prints the build variants Darkroom can screenshot.'
+        def names = variants
+        doLast { println "DARKROOM_VARIANTS ${isApp ? 'app' : 'library'} $path ${names.sort().join(',')}" }
+    }
+
+    p.tasks.register('darkroomCapture') {
+        group = 'darkroom'
+        description = 'Screenshots every screen (Compose @Preview, XML layout) of the chosen variant into the Darkroom output folder.'
+        dependsOn { hasScreens.get() ? ["test${cap(chosenVariant())}UnitTest"] : [] }
+    }
+}
+
+// AGP 8 doesn't compile Kotlin by itself, and Darkroom's runtime is Kotlin: a Java-only module with layouts gets the
+// Kotlin Gradle plugin for Darkroom's runs (what enableKotlin does on AGP 9), when the build has the plugin. It must
+// be applied with the module's other plugins, before its build file goes on, so "Java-only" is read from its files:
+// layouts, no Kotlin sources, no Kotlin Multiplatform source folders. (Applying it to a module that applies it
+// itself later is harmless: a plugin is applied once.)
+def addKotlinToJavaModule = { p ->
+    if (!p.findProperty('darkroom.runtimeDir') || p.androidComponents.pluginVersion.major >= 9) return
+    if (['org.jetbrains.kotlin.android', 'org.jetbrains.kotlin.multiplatform'].any { p.pluginManager.hasPlugin(it) }) return
+    if (p.fileTree(dir: 'src', include: '*/res/layout*/*.xml').isEmpty()) return
+    if (!p.fileTree(dir: 'src', include: ['**/*.kt', 'commonMain/**', 'androidMain/**']).isEmpty()) return
+    try {
+        p.pluginManager.apply('org.jetbrains.kotlin.android')
+    } catch (Exception ignored) {
+        p.logger.warn("Darkroom: ${p.path} is a Java-only module and this build has no Kotlin Gradle plugin; its layouts are skipped.")
+        return
+    }
+    // Darkroom's Kotlin targets the module's Java version, as the Kotlin plugin requires.
+    p.tasks.matching { it.name.startsWith('compile') && it.name.endsWith('UnitTestKotlin') }.configureEach { t ->
+        def target = p.android.compileOptions.targetCompatibility.toString()
+        t.compilerOptions.jvmTarget.set(t.compilerOptions.jvmTarget.get().getClass().valueOf('JVM_' + target.replace('.', '_')))
+    }
+}
+
+def hookAndroidModules = { p ->
+    ['com.android.application', 'com.android.library'].each { androidPluginId ->
+        p.pluginManager.withPlugin(androidPluginId) {
+            addKotlinToJavaModule(p)
+            configureAndroidModule(p)
+        }
+    }
+}
+
+// gradle.lifecycle.beforeProject (Gradle 8.8+) also works with Gradle's "Isolated Projects" mode (Now in Android,
+// Thunderbird); older Gradle only has gradle.beforeProject.
+if (GradleVersion.current().baseVersion >= GradleVersion.version('8.8')) gradle.lifecycle.beforeProject(hookAndroidModules)
+else gradle.beforeProject(hookAndroidModules)
+
+/** Tells the preview test what to scan. The namespace is only known once the module is configured. */
+class DarkroomScanArgs implements CommandLineArgumentProvider {
+    @Input final Provider<String> namespace
+    @Input final String classDirs
+    @Input final Provider<List<String>> resDirs
+
+    DarkroomScanArgs(Provider<String> namespace, String classDirs, Provider<List<String>> resDirs) {
+        this.namespace = namespace
+        this.classDirs = classDirs
+        this.resDirs = resDirs
+    }
+
+    @Override
+    Iterable<String> asArguments() {
+        ["-Ddarkroom.packages=${namespace.get()}".toString(),
+         "-Ddarkroom.classDirs=$classDirs".toString(),
+         "-Ddarkroom.resDirs=${resDirs.get().join(File.pathSeparator)}".toString()]
+    }
+}

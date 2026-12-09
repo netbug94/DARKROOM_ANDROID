@@ -1,0 +1,51 @@
+<idea-plugin>
+    <id>com.netbug94.darkroom.android</id>
+    <name>Darkroom</name>
+    <vendor url="https://github.com/netbug94/DARKROOM_ANDROID">netbug94</vendor>
+    <description><![CDATA[
+<p>Visual review for Android screens, inside Android Studio. Pick a golden (any branch, tag or commit): Darkroom
+screenshots every screen of your current branch, uncommitted changes included, and of the golden, then shows what
+changed in a report, or says clearly that everything matches.</p>
+<ul>
+  <li>Compose previews, XML layouts and Fragments, mixed in one app.</li>
+  <li>Before, changes and now for every changed screen, with a flicker toggle to spot small shifts.</li>
+  <li>New, removed and newly crashing screens listed on their own.</li>
+  <li>Golden screenshots are saved per commit and reused, so the next compare only screenshots your branch.</li>
+</ul>
+<p><b>Your project is never changed:</b> no build-file edits, no checkout, no stash. The golden commit is checked out
+in a clone in <code>~/.darkroom</code> that shares your repository's data (your repository is only read) and built
+there. Screens render on Robolectric inside your
+project's own Gradle build.</p>
+<p><b>Works with</b> Android Gradle Plugin 8.4+ and 9 (Gradle 8.6+, Kotlin 2.0+), and Compose 1.6+ (BOM 2024.01+)
+for Compose screens.</p>
+<p><b>What it runs and downloads:</b> read-only git commands and your project's Gradle build. For its runs, Darkroom
+adds test-only dependencies (Robolectric, AndroidX Test and, when your app uses them, the Compose preview scanner,
+Hilt testing and Navigation), resolved from your project's own repositories; they never change the version of a
+library your app uses; Robolectric also fetches its Android
+framework jar from Maven Central the first time. Darkroom sends nothing anywhere. Everything it writes stays in
+<code>~/.darkroom</code>; the Darkroom panel shows its size and clears it.</p>
+    ]]></description>
+
+    <depends>com.intellij.modules.androidstudio</depends>
+    <depends>com.intellij.gradle</depends>
+
+    <actions>
+        <action id="Darkroom.ShowPanel" class="com.netbug94.darkroom.android.studio.ShowPanelAction"
+                text="Darkroom: Compare Screens…"
+                description="Open the Darkroom panel to compare every screen with a golden branch"
+                icon="/icons/darkroom.svg">
+            <add-to-group group-id="ToolsMenu" anchor="first"/>
+        </action>
+        <action id="Darkroom.OpenReport" class="com.netbug94.darkroom.android.studio.OpenReportAction"
+                text="Darkroom: Open Last Report"
+                description="Show the last Darkroom comparison">
+            <add-to-group group-id="ToolsMenu" relative-to-action="Darkroom.ShowPanel" anchor="after"/>
+        </action>
+    </actions>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Darkroom" anchor="right" icon="/icons/darkroom.svg"
+                    factoryClass="com.netbug94.darkroom.android.studio.DarkroomToolWindowFactory"/>
+        <notificationGroup id="Darkroom" displayType="BALLOON" toolWindowId="Darkroom"/>
+    </extensions>
+</idea-plugin>
